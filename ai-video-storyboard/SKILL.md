@@ -9,6 +9,8 @@ Turn scene cards into short, sequential MiniMax H3 clips. The bundled runner sub
 
 Use [assets/01_Z-Image-Turbo_文生图_AMD48G.json](assets/01_Z-Image-Turbo_文生图_AMD48G.json) to create character, costume, and scene reference images for the storyboard. It targets the AMD-safe Z-Image Turbo INT8 model, Qwen 3 4B text encoder, and Z-Image VAE.
 
+Use [assets/05_SeedVR2_3B_INT8_2x_视频超分_AMD48G.json](assets/05_SeedVR2_3B_INT8_2x_视频超分_AMD48G.json) after a shot or a completed sequence to apply 2× temporal video restoration/upscaling. It needs `seedvr2_3b_int8_convrot.safetensors` in `models/diffusion_models/` and `seedvr2_ema_vae_fp16.safetensors` in `models/vae/`.
+
 ## Decide the generation mode
 
 | Need | Use |
