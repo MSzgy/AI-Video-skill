@@ -7,6 +7,8 @@ description: Create resumable, character-consistent AI video storyboards with Mi
 
 Turn scene cards into short, sequential MiniMax H3 clips. The bundled runner submits one shot at a time to ComfyUI, stores a state file, extracts each completed clip's final frame, and uses that frame as the next shot's input.
 
+Use [assets/01_Z-Image-Turbo_文生图_AMD48G.json](assets/01_Z-Image-Turbo_文生图_AMD48G.json) to create character, costume, and scene reference images for the storyboard. It targets the AMD-safe Z-Image Turbo INT8 model, Qwen 3 4B text encoder, and Z-Image VAE.
+
 ## Decide the generation mode
 
 | Need | Use |
