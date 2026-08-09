@@ -1,0 +1,30 @@
+{
+  "name": "hospital_mystery_act_01",
+  "reference_images": [
+    "characters/detective_lin.png"
+  ],
+  "defaults": {
+    "mode": "ref2v",
+    "reference_image_size": "match",
+    "width": 480,
+    "height": 864,
+    "duration_seconds": 5,
+    "steps": 12,
+    "seed": 20260809,
+    "base_prompt": "High-quality Chinese suspense animation, vertical 9:16. Detective Lin: young Chinese woman, short black hair, black trench coat, calm alert expression. Preserve identity, hairstyle, outfit, age, and cinematic visual style. No visible text, subtitles, logos, watermarks, gibberish, or deformed hands."
+  },
+  "shots": [
+    {
+      "id": "arrival",
+      "prompt": "Rainy night outside an abandoned hospital. Detective Lin stands before the rusty entrance, raises her flashlight, and looks up at the faded sign. Slow cinematic push-in."
+    },
+    {
+      "id": "enter_hall",
+      "prompt": "Continue from the previous composition. The entrance door creaks open and the camera follows Detective Lin into the dark hallway. Her flashlight reveals wet footprints on the floor."
+    },
+    {
+      "id": "clue",
+      "prompt": "Detective Lin kneels beside the footprints, notices an old silver locket, and carefully picks it up. Close-up to medium shot, tense but controlled motion."
+    }
+  ]
+}
