@@ -8,26 +8,31 @@
   ],
   "defaults": {
     "mode": "ref2v",
+    "continuation_mode": "ref2v",
+    "prompt_style": "direct",
+    "quality_preset": "quality",
     "reference_image_size": "match",
     "width": 480,
     "height": 864,
     "duration_seconds": 5,
-    "steps": 12,
     "seed": 20260809,
     "base_prompt": "High-quality Chinese suspense animation, vertical 9:16. Detective Lin: young Chinese woman, short black hair, black trench coat, calm alert expression. Preserve identity, hairstyle, outfit, age, and cinematic visual style. No visible text, subtitles, logos, watermarks, gibberish, or deformed hands."
   },
   "shots": [
     {
       "id": "arrival",
-      "prompt": "Rainy night outside an abandoned hospital. Detective Lin stands before the rusty entrance, raises her flashlight, and looks up at the faded sign. Slow cinematic push-in."
+      "user_prompt": "Detective Lin arrives at the abandoned hospital and notices the old sign.",
+      "prompt": "A medium-wide continuous shot establishes Detective Lin outside the abandoned hospital on a rainy night, preserving her exact analyzed face, short black hairstyle, black trench-coat construction, fabric, accessories, and Chinese suspense-animation style from Reference Image 1. She stands centered before the rusty entrance, raises her flashlight, then slowly looks toward the faded sign as rain catches the beam. The camera begins locked to establish her pose and surroundings, then performs one restrained slow push-in without changing angle or screen direction. Cold wet ambient light contrasts with the flashlight while the original character design remains unchanged. No face replacement, costume redesign, duplicate character, abrupt cut, text artifact, or unrelated visual style."
     },
     {
       "id": "enter_hall",
-      "prompt": "Continue from the previous composition. The entrance door creaks open and the camera follows Detective Lin into the dark hallway. Her flashlight reveals wet footprints on the floor."
+      "user_prompt": "She opens the door and enters the hallway, where her light reveals footprints.",
+      "prompt": "Continue from the exact prior composition before movement begins. Detective Lin preserves the same analyzed face, hair, black trench coat, accessories, scale, and suspense-animation style. The rusty entrance opens slowly; she steps into the dark hallway and raises the flashlight until its beam reveals wet footprints on the floor. Use one slow tracking movement behind and slightly beside her at walking speed, keeping stable screen direction and avoiding a cut. Maintain the rainy blue exterior spill behind her and the dim interior ahead. No face drift, clothing change, duplicate body, abrupt camera jump, or unrelated architectural style."
     },
     {
       "id": "clue",
-      "prompt": "Detective Lin kneels beside the footprints, notices an old silver locket, and carefully picks it up. Close-up to medium shot, tense but controlled motion."
+      "user_prompt": "She kneels beside the footprints and picks up a silver locket.",
+      "prompt": "Begin from the previous frame with Detective Lin's exact identity, hairstyle, trench-coat silhouette, fabric, and accessories unchanged. She slows beside the footprints, kneels in one controlled motion, notices an old silver locket, and carefully lifts it into the flashlight beam. Hold a stable medium shot during the kneel, then make a small deliberate push toward her hand and the locket without cutting or changing screen direction. Preserve the same hallway, wet-floor reflections, flashlight lighting, and Chinese suspense-animation treatment. No face replacement, costume redesign, extra fingers, duplicated props, abrupt framing change, or unrelated visual style."
     }
   ]
 }

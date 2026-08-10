@@ -21,6 +21,12 @@ Read [references/reference-analysis.md](references/reference-analysis.md) and pr
 
 For multiple images, keep the analysis order identical to `reference_images`. A full-body portrait used only as a subject reference is not a first-frame anchor. When the requested output aspect ratio differs substantially from the references, create or request a composition-correct first-frame image before a long run.
 
+## Expand simple prompts
+
+Accept a short user prompt as creative intent, then read [references/prompt-expansion.md](references/prompt-expansion.md) and expand it into each `shots[].prompt`. Keep the user's requested action and tone; add only visually supported character, exact costume, setting, chronological motion, lighting, material behavior, continuity, and camera details. Never replace image-derived identity or clothing with a generic genre archetype.
+
+Default to `prompt_style: direct`, which uses concise natural-language reference instructions. Use `official` only when explicitly requested for comparison. Default to `quality_preset: quality` (20 steps); use `balanced` (12) or `fast` (8) only when the user prioritizes iteration speed.
+
 Use [assets/01_Z-Image-Turbo_文生图_AMD48G.json](assets/01_Z-Image-Turbo_文生图_AMD48G.json) to create character, costume, and scene reference images for the storyboard. It targets the AMD-safe Z-Image Turbo INT8 model, Qwen 3 4B text encoder, and Z-Image VAE.
 
 Use [assets/05_SeedVR2_3B_INT8_2x_视频超分_AMD48G.json](assets/05_SeedVR2_3B_INT8_2x_视频超分_AMD48G.json) after a shot or a completed sequence to apply 2× temporal video restoration/upscaling. It needs `seedvr2_3b_int8_convrot.safetensors` in `models/diffusion_models/` and `seedvr2_ema_vae_fp16.safetensors` in `models/vae/`.
@@ -36,13 +42,15 @@ Use [assets/05_SeedVR2_3B_INT8_2x_视频超分_AMD48G.json](assets/05_SeedVR2_3B
 
 Do not attempt to make a full episode in one request. Use 3–6 second clips, validate the first two clips, then scale out.
 
+Set `defaults.mode` for the first shot and `defaults.continuation_mode` for shots 2 onward. Use `i2v` continuation when exact opening-frame continuity matters most; use `ref2v` continuation when persistent character/costume references matter most. A `shots[].mode` value overrides either default for one shot.
+
 ## Prepare the storyboard
 
 1. Read [references/manifest.md](references/manifest.md), then copy and adapt [references/storyboard.template.json](references/storyboard.template.json).
 2. Analyze all supplied images using [references/reference-analysis.md](references/reference-analysis.md).
 3. Populate ordered `reference_subjects` from the analysis; never use generic labels such as only "empress", "gown", or "fantasy woman".
 4. Keep character identity, exact wardrobe, cultural setting, world style, aspect ratio, and prohibited drift in `defaults.base_prompt`.
-5. Put only each shot's new action, camera movement, and local setting in `shots[].prompt`.
+5. Expand the user's simple intent using [references/prompt-expansion.md](references/prompt-expansion.md), including deliberate camera framing and movement.
 6. Place `initial_image` and every `reference_images` file inside the target ComfyUI `input/` directory. Use paths relative to that directory.
 7. Keep the same width, height, and base prompt across a connected sequence unless a deliberate scene break is wanted.
 
