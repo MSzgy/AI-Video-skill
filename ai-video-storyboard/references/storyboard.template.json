@@ -3,6 +3,9 @@
   "reference_images": [
     "characters/detective_lin.png"
   ],
+  "reference_subjects": [
+    "the exact adult character visible in <Picture 1>, with the vision-analyzed face, short black hairstyle, black trench-coat silhouette, collar, sleeves, waist treatment, fabric texture, accessories, and color palette fully preserved; do not redesign the face, hair, clothing, or accessories"
+  ],
   "defaults": {
     "mode": "ref2v",
     "reference_image_size": "match",

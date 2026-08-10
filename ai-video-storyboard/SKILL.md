@@ -1,11 +1,25 @@
 ---
 name: ai-video-storyboard
-description: Create resumable, character-consistent AI video storyboards with MiniMax H3 through an already-running ComfyUI API. Use when turning a novel, murder-mystery script, scene list, or shot list into sequential text-to-video, image-to-video, or multi-reference video clips; when the next shot must inherit the previous clip's final frame; or when a long video-generation job needs checkpointing and resume support.
+description: Create resumable, character-consistent AI video storyboards with MiniMax H3 through an already-running ComfyUI API. Use when turning a novel, murder-mystery script, scene list, or shot list into sequential text-to-video, image-to-video, or multi-reference video clips; when reference images must be analyzed for character, costume, accessories, background, composition, and visual style before prompting; when the next shot must inherit the previous clip's final frame; or when a long video-generation job needs checkpointing and resume support.
 ---
 
 # AI Video Storyboard
 
 Turn scene cards into short, sequential MiniMax H3 clips. The bundled runner submits one shot at a time to ComfyUI, stores a state file, extracts each completed clip's final frame, and uses that frame as the next shot's input.
+
+## Analyze every supplied reference image
+
+When `initial_image` or `reference_images` are supplied, inspect the actual pixels with an available vision-capable model before writing the storyboard. Never derive identity, culture, clothing, or setting from filenames or a generic fantasy archetype. If no vision-capable model/tool can inspect every image, pause and ask for either accessible images or user-authored descriptions; do not generate guessed `reference_subjects`.
+
+Read [references/reference-analysis.md](references/reference-analysis.md) and produce its structured analysis for every image. Then:
+
+1. Convert each image's visible subject analysis into the matching ordered `reference_subjects` entry.
+2. Put stable cultural setting, architecture, rendering style, palette, and explicit anti-drift constraints in `defaults.base_prompt`.
+3. Enumerate exact garment silhouette, layers, neckline, sleeves, waist, lower garment, materials, colors, patterns, armor, jewelry, hair ornaments, and props that must remain unchanged.
+4. Distinguish observed facts from user-provided intent. Preserve user-provided names and cultural provenance; do not invent them from appearance alone.
+5. Show the analysis and resulting identity/costume lock to the user before starting a long run. Generate only the first two 3–6 second clips for validation unless the user explicitly authorizes the whole sequence.
+
+For multiple images, keep the analysis order identical to `reference_images`. A full-body portrait used only as a subject reference is not a first-frame anchor. When the requested output aspect ratio differs substantially from the references, create or request a composition-correct first-frame image before a long run.
 
 Use [assets/01_Z-Image-Turbo_文生图_AMD48G.json](assets/01_Z-Image-Turbo_文生图_AMD48G.json) to create character, costume, and scene reference images for the storyboard. It targets the AMD-safe Z-Image Turbo INT8 model, Qwen 3 4B text encoder, and Z-Image VAE.
 
@@ -25,10 +39,12 @@ Do not attempt to make a full episode in one request. Use 3–6 second clips, va
 ## Prepare the storyboard
 
 1. Read [references/manifest.md](references/manifest.md), then copy and adapt [references/storyboard.template.json](references/storyboard.template.json).
-2. Keep character identity, wardrobe, world style, aspect ratio, and prohibited artifacts in `defaults.base_prompt`.
-3. Put only each shot's new action, camera movement, and local setting in `shots[].prompt`.
-4. Place `initial_image` and every `reference_images` file inside the target ComfyUI `input/` directory. Use paths relative to that directory.
-5. Keep the same width, height, and base prompt across a connected sequence unless a deliberate scene break is wanted.
+2. Analyze all supplied images using [references/reference-analysis.md](references/reference-analysis.md).
+3. Populate ordered `reference_subjects` from the analysis; never use generic labels such as only "empress", "gown", or "fantasy woman".
+4. Keep character identity, exact wardrobe, cultural setting, world style, aspect ratio, and prohibited drift in `defaults.base_prompt`.
+5. Put only each shot's new action, camera movement, and local setting in `shots[].prompt`.
+6. Place `initial_image` and every `reference_images` file inside the target ComfyUI `input/` directory. Use paths relative to that directory.
+7. Keep the same width, height, and base prompt across a connected sequence unless a deliberate scene break is wanted.
 
 ## Run safely
 
