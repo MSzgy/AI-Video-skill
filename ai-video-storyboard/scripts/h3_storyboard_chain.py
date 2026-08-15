@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 import shutil
 import subprocess
@@ -24,7 +23,31 @@ from typing import Any
 import requests
 
 
-COMFY_ROOT = Path(os.environ.get("H3_COMFY_ROOT", "/comfyui_workspace/ComfyUI-H3"))
+def discover_comfy_root() -> Path:
+    configured = os.environ.get("H3_COMFY_ROOT")
+    if configured:
+        return Path(configured).expanduser()
+    candidates = [
+        Path("/workspace/apps/ComfyUI-H3"),
+        Path("/comfyui_workspace/ComfyUI-H3-current"),
+        Path("/comfyui_workspace/ComfyUI-H3"),
+    ]
+    return next((candidate for candidate in candidates if (candidate / "input").is_dir()), candidates[0])
+
+
+def discover_output_root(comfy_root: Path) -> Path:
+    configured = os.environ.get("H3_COMFY_OUTPUT_ROOT")
+    if configured:
+        return Path(configured).expanduser()
+    workspace_output = Path("/workspace/output")
+    if comfy_root == Path("/workspace/apps/ComfyUI-H3") and workspace_output.is_dir():
+        return workspace_output
+    return comfy_root / "output"
+
+
+COMFY_ROOT = discover_comfy_root()
+INPUT_ROOT = Path(os.environ.get("H3_COMFY_INPUT_ROOT", str(COMFY_ROOT / "input"))).expanduser()
+OUTPUT_ROOT = discover_output_root(COMFY_ROOT)
 DEFAULT_API = os.environ.get("H3_COMFY_API", "http://127.0.0.1:8190")
 NATIVE_UNET = "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
 REFERENCE_UNET = "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
@@ -65,9 +88,10 @@ def as_relative_input(path: Path, input_root: Path) -> str:
 def valid_length(seconds: float) -> int:
     if not 1 <= seconds <= 15:
         fail("duration_seconds must be between 1 and 15")
-    # This is the frame grid proven with the installed H3 node: a 5-second shot
-    # uses 124 frames, while a 10-second shot uses 244 frames.
-    return math.ceil(seconds * 24 / 4) * 4 + 4
+    # H3 uses the native 17k+5 frame grid: 124 frames is about 5 seconds and
+    # 243 frames is about 10 seconds at 24 fps.
+    requested_frames = max(5, round(seconds * 24))
+    return requested_frames + (5 - requested_frames % 17) % 17
 
 
 def build_prompt(base_prompt: str, shot_prompt: str) -> str:
@@ -205,12 +229,11 @@ def build_graph(
                 "height": height,
                 "length": valid_length(seconds),
                 "ref_image_size": reference_image_size,
-                "ref_images": {},
             },
         }
         for number, reference in enumerate(references):
             node_id = str(140 + number)
-            conditioning["inputs"]["ref_images"][f"ref_image_{number}"] = [node_id, 0]
+            conditioning["inputs"][f"ref_images.ref_image_{number}"] = [node_id, 0]
         unet_name = REFERENCE_UNET
     else:
         conditioning = {
@@ -250,7 +273,7 @@ def build_graph(
             "inputs": {"clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "type": "minimax"},
         },
         "128": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}},
-        "129": {"class_type": "CreateVideo", "inputs": {"images": ["122", 0], "audio": ["121", 0], "fps": 24, "bitdepth": "8"}},
+        "129": {"class_type": "CreateVideo", "inputs": {"images": ["122", 0], "audio": ["121", 0], "fps": 24, "bit_depth": 8}},
         "92": {
             "class_type": "SaveVideo",
             "inputs": {"video": ["129", 0], "filename_prefix": output_prefix, "format": "mp4", "codec": "auto"},
@@ -297,6 +320,22 @@ def submit_and_wait(api: str, graph: dict[str, Any], timeout_seconds: int) -> tu
             return prompt_id, task
         time.sleep(10)
     fail(f"timed out after {timeout_seconds}s waiting for {prompt_id}")
+
+
+def ensure_comfy_idle(api: str, allow_busy: bool) -> None:
+    try:
+        response = requests.get(f"{api}/queue", timeout=30)
+        response.raise_for_status()
+        queue = response.json()
+    except (ValueError, requests.RequestException) as error:
+        raise RuntimeError(f"could not query ComfyUI queue at {api}: {error}") from error
+    running = len(queue.get("queue_running", []))
+    pending = len(queue.get("queue_pending", []))
+    if (running or pending) and not allow_busy:
+        fail(
+            f"ComfyUI is busy (running={running}, pending={pending}); wait for it to become idle "
+            "or pass --allow-busy to enqueue deliberately"
+        )
 
 
 def output_video(task: dict[str, Any], output_root: Path) -> Path:
@@ -393,7 +432,8 @@ def main() -> int:
     parser.add_argument("--api", default=DEFAULT_API, help=f"ComfyUI URL (default: {DEFAULT_API})")
     parser.add_argument("--resume", action="store_true", help="continue an interrupted run with the same name")
     parser.add_argument("--concat", action="store_true", help="also create a stream-copy concatenated MP4")
-    parser.add_argument("--timeout", type=int, default=7200, help="maximum seconds per shot (default: 7200)")
+    parser.add_argument("--allow-busy", action="store_true", help="enqueue even when ComfyUI already has work")
+    parser.add_argument("--timeout", type=int, default=86400, help="maximum seconds per shot (default: 86400)")
     args = parser.parse_args()
 
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
@@ -404,9 +444,11 @@ def main() -> int:
     if not isinstance(defaults, dict):
         fail("manifest.defaults must be an object")
 
+    ensure_comfy_idle(args.api.rstrip("/"), args.allow_busy)
+
     run_name = safe_name(str(manifest.get("name") or datetime.now().strftime("story_%Y%m%d_%H%M%S")), "name")
-    input_root = COMFY_ROOT / "input"
-    output_root = COMFY_ROOT / "output"
+    input_root = INPUT_ROOT
+    output_root = OUTPUT_ROOT
     run_input = input_root / "chains" / run_name
     run_output = output_root / "chains" / run_name
     state_path = run_output / "chain_state.json"

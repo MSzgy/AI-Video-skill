@@ -58,14 +58,16 @@ Set `defaults.mode` for the first shot and `defaults.continuation_mode` for shot
 
 The runner does not start, stop, reconfigure, or expose ComfyUI. Confirm that the desired ComfyUI instance and required models are already installed and idle. Keep the API bound to loopback (for example, `127.0.0.1:8190`) or reach it through an authenticated tunnel; ComfyUI's API has no built-in authorization.
 
-Copy `scripts/h3_storyboard_chain.py` and the JSON manifest onto the ComfyUI host. For the AMD 48 GB H3 deployment, use:
+Copy `scripts/h3_storyboard_chain.py` and the JSON manifest onto the ComfyUI host. The runner refuses to enqueue while ComfyUI is busy unless `--allow-busy` is explicitly supplied. For the current AMD 48 GB H3 deployment, use:
 
 ```bash
-cd /comfyui_workspace/ComfyUI-H3-current
-env H3_COMFY_ROOT=/comfyui_workspace/ComfyUI-H3-current \
+cd /workspace/apps/ComfyUI-H3
+env H3_COMFY_ROOT=/workspace/apps/ComfyUI-H3 \
+    H3_COMFY_INPUT_ROOT=/workspace/apps/ComfyUI-H3/input \
+    H3_COMFY_OUTPUT_ROOT=/workspace/output \
     H3_COMFY_API=http://127.0.0.1:8190 \
-    /comfyui_workspace/venv-h3/bin/python tools/h3_storyboard_chain.py \
-    tools/my-storyboard.json --api http://127.0.0.1:8190
+    /workspace/venvs/h3/bin/python /workspace/tools/h3_storyboard_chain.py \
+    /workspace/tools/my-storyboard.json --api http://127.0.0.1:8190
 ```
 
 For a long job, use the host's normal background-job mechanism. When interrupted, rerun the identical manifest with `--resume`; completed clips with a valid final-frame file are skipped.
