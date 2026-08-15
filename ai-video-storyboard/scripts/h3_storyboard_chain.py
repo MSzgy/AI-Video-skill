@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 import shutil
 import subprocess
@@ -24,10 +23,35 @@ from typing import Any
 import requests
 
 
-COMFY_ROOT = Path(os.environ.get("H3_COMFY_ROOT", "/comfyui_workspace/ComfyUI-H3"))
+def discover_comfy_root() -> Path:
+    configured = os.environ.get("H3_COMFY_ROOT")
+    if configured:
+        return Path(configured).expanduser()
+    candidates = [
+        Path("/workspace/apps/ComfyUI-H3"),
+        Path("/comfyui_workspace/ComfyUI-H3-current"),
+        Path("/comfyui_workspace/ComfyUI-H3"),
+    ]
+    return next((candidate for candidate in candidates if (candidate / "input").is_dir()), candidates[0])
+
+
+def discover_output_root(comfy_root: Path) -> Path:
+    configured = os.environ.get("H3_COMFY_OUTPUT_ROOT")
+    if configured:
+        return Path(configured).expanduser()
+    workspace_output = Path("/workspace/output")
+    if comfy_root == Path("/workspace/apps/ComfyUI-H3") and workspace_output.is_dir():
+        return workspace_output
+    return comfy_root / "output"
+
+
+COMFY_ROOT = discover_comfy_root()
+INPUT_ROOT = Path(os.environ.get("H3_COMFY_INPUT_ROOT", str(COMFY_ROOT / "input"))).expanduser()
+OUTPUT_ROOT = discover_output_root(COMFY_ROOT)
 DEFAULT_API = os.environ.get("H3_COMFY_API", "http://127.0.0.1:8190")
 NATIVE_UNET = "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
 REFERENCE_UNET = "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
+QUALITY_PRESETS = {"fast": 8, "balanced": 12, "quality": 20}
 
 
 def fail(message: str) -> None:
@@ -64,9 +88,10 @@ def as_relative_input(path: Path, input_root: Path) -> str:
 def valid_length(seconds: float) -> int:
     if not 1 <= seconds <= 15:
         fail("duration_seconds must be between 1 and 15")
-    # This is the frame grid proven with the installed H3 node: a 5-second shot
-    # uses 124 frames, while a 10-second shot uses 244 frames.
-    return math.ceil(seconds * 24 / 4) * 4 + 4
+    # H3 uses the native 17k+5 frame grid: 124 frames is about 5 seconds and
+    # 243 frames is about 10 seconds at 24 fps.
+    requested_frames = max(5, round(seconds * 24))
+    return requested_frames + (5 - requested_frames % 17) % 17
 
 
 def build_prompt(base_prompt: str, shot_prompt: str) -> str:
@@ -76,23 +101,85 @@ def build_prompt(base_prompt: str, shot_prompt: str) -> str:
     return "\n\n".join(parts)
 
 
-def reference_prompt(prompt: str, stable_count: int, has_previous_frame: bool) -> str:
-    """Add the reference tags required by MiniMax-H3 Reference-to-Video."""
+def direct_reference_prompt(
+    prompt: str,
+    stable_count: int,
+    has_previous_frame: bool,
+    reference_subjects: list[str],
+) -> str:
+    """Build the concise natural-language prompt proven effective in the native Ref2V workflow."""
     guidance: list[str] = []
-    if stable_count:
-        tags = ", ".join(f"<Picture {number}>" for number in range(1, stable_count + 1))
+    for number in range(1, stable_count + 1):
+        description = reference_subjects[number - 1] if reference_subjects else "the exact visible subject"
         guidance.append(
-            f"Use {tags} as the immutable character/style reference. Preserve identity, face, hair, "
-            "outfit, age, and visual style exactly."
+            f"Use Reference Image {number} as the exact identity, face, hairstyle, original outfit, "
+            f"accessories, and visual-style reference for {description}. Do not redesign this subject."
         )
     if has_previous_frame:
         guidance.append(
-            f"Use <Picture {stable_count + 1}> as the final frame of the prior shot. Continue its "
-            "camera position, composition, pose, lighting, and scene naturally."
+            f"Use Reference Image {stable_count + 1}, which is the final frame of the preceding clip, "
+            "as the exact opening frame of this clip. Begin with the same camera position, composition, "
+            "subject positions, pose, lighting, background, clothing, and scale before new motion starts."
         )
     if not guidance:
         fail("a ref2v shot needs at least one reference image or a prior/initial frame")
     return "\n\n".join([*guidance, prompt])
+
+
+def official_reference_prompt(
+    prompt: str,
+    stable_count: int,
+    has_previous_frame: bool,
+    reference_subjects: list[str],
+) -> str:
+    """Build the optional MiniMax Ref2VA six-section prompt."""
+    if not stable_count and not has_previous_frame:
+        fail("a ref2v shot needs at least one reference image or a prior/initial frame")
+    definitions: list[str] = []
+    retention: list[str] = []
+    labels: list[str] = []
+    for number in range(1, stable_count + 1):
+        description = reference_subjects[number - 1] if reference_subjects else "the exact visible subject"
+        label = f"<Subject {number}>"
+        labels.append(label)
+        definitions.append(f"{label} is {description} from <Picture {number}>.")
+        retention.append(
+            f"{label} (appears in [Shot 1]): fully_preserved - identity, face, hairstyle, exact original "
+            "outfit, accessories, scale, and visual style remain unchanged."
+        )
+    first_picture = stable_count + 1 if has_previous_frame else None
+    if first_picture is not None:
+        definitions.append(f"<Picture {first_picture}> is the first frame of [Shot 1].")
+        retention.append(
+            f"<Picture {first_picture}> ([Shot 1] first frame): fully_preserved - camera, composition, "
+            "subjects, pose, lighting, background, clothing, and scale match before motion begins."
+        )
+    task = "[keyframe completion + reference generation]" if first_picture else "[reference generation]"
+    opening = (
+        f"At 00:00.000, the video begins exactly from <Picture {first_picture}>."
+        if first_picture
+        else "The video establishes the referenced subjects before new motion begins."
+    )
+    return "\n\n".join(
+        [
+            "subject_definitions:\n" + "\n".join(definitions),
+            f"summary:\n{task} Preserve {', '.join(labels) or 'the supplied reference'} while following the requested action.",
+            "retention_analysis:\n" + "\n".join(retention),
+            f"detailed_description:\n[Shot 1] {opening}\n{prompt}",
+            "overall_soundscape:\nN/A",
+            "non_diegetic_music:\nN/A",
+        ]
+    )
+
+
+def parse_reference_subjects(values: Any, reference_count: int) -> list[str]:
+    if values is None:
+        return []
+    if not isinstance(values, list) or len(values) != reference_count:
+        fail("reference_subjects must contain one description for each reference_images entry")
+    if not all(isinstance(value, str) and value.strip() for value in values):
+        fail("reference_subjects must contain only non-empty strings")
+    return [value.strip().rstrip(".") for value in values]
 
 
 def build_graph(
@@ -107,11 +194,16 @@ def build_graph(
     first_frame: str | None,
     mode: str = "i2v",
     stable_references: list[str] | None = None,
+    reference_subjects: list[str] | None = None,
+    prompt_style: str = "direct",
     reference_image_size: str = "match",
 ) -> dict[str, Any]:
     if mode not in {"i2v", "ref2v"}:
         fail("mode must be either 'i2v' or 'ref2v'")
     stable_references = stable_references or []
+    reference_subjects = reference_subjects or []
+    if prompt_style not in {"direct", "official"}:
+        fail("prompt_style must be either 'direct' or 'official'")
     if reference_image_size not in {"match", "max"}:
         fail("reference_image_size must be either 'match' or 'max'")
 
@@ -121,23 +213,27 @@ def build_graph(
         references = [*stable_references]
         if first_frame:
             references.append(first_frame)
+        ref_prompt = (
+            direct_reference_prompt(prompt, len(stable_references), bool(first_frame), reference_subjects)
+            if prompt_style == "direct"
+            else official_reference_prompt(prompt, len(stable_references), bool(first_frame), reference_subjects)
+        )
         conditioning = {
             "class_type": "MiniMaxH3ReferenceToVideo",
             "inputs": {
                 "clip": ["127", 0],
                 "vae": ["119", 0],
                 "audio_vae": ["120", 0],
-                "prompt": reference_prompt(prompt, len(stable_references), bool(first_frame)),
+                "prompt": ref_prompt,
                 "width": width,
                 "height": height,
                 "length": valid_length(seconds),
                 "ref_image_size": reference_image_size,
-                "ref_images": {},
             },
         }
         for number, reference in enumerate(references):
             node_id = str(140 + number)
-            conditioning["inputs"]["ref_images"][f"ref_image_{number}"] = [node_id, 0]
+            conditioning["inputs"][f"ref_images.ref_image_{number}"] = [node_id, 0]
         unet_name = REFERENCE_UNET
     else:
         conditioning = {
@@ -177,7 +273,7 @@ def build_graph(
             "inputs": {"clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "type": "minimax"},
         },
         "128": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}},
-        "129": {"class_type": "CreateVideo", "inputs": {"images": ["122", 0], "audio": ["121", 0], "fps": 24, "bitdepth": "8"}},
+        "129": {"class_type": "CreateVideo", "inputs": {"images": ["122", 0], "audio": ["121", 0], "fps": 24, "bit_depth": 8}},
         "92": {
             "class_type": "SaveVideo",
             "inputs": {"video": ["129", 0], "filename_prefix": output_prefix, "format": "mp4", "codec": "auto"},
@@ -224,6 +320,22 @@ def submit_and_wait(api: str, graph: dict[str, Any], timeout_seconds: int) -> tu
             return prompt_id, task
         time.sleep(10)
     fail(f"timed out after {timeout_seconds}s waiting for {prompt_id}")
+
+
+def ensure_comfy_idle(api: str, allow_busy: bool) -> None:
+    try:
+        response = requests.get(f"{api}/queue", timeout=30)
+        response.raise_for_status()
+        queue = response.json()
+    except (ValueError, requests.RequestException) as error:
+        raise RuntimeError(f"could not query ComfyUI queue at {api}: {error}") from error
+    running = len(queue.get("queue_running", []))
+    pending = len(queue.get("queue_pending", []))
+    if (running or pending) and not allow_busy:
+        fail(
+            f"ComfyUI is busy (running={running}, pending={pending}); wait for it to become idle "
+            "or pass --allow-busy to enqueue deliberately"
+        )
 
 
 def output_video(task: dict[str, Any], output_root: Path) -> Path:
@@ -320,7 +432,8 @@ def main() -> int:
     parser.add_argument("--api", default=DEFAULT_API, help=f"ComfyUI URL (default: {DEFAULT_API})")
     parser.add_argument("--resume", action="store_true", help="continue an interrupted run with the same name")
     parser.add_argument("--concat", action="store_true", help="also create a stream-copy concatenated MP4")
-    parser.add_argument("--timeout", type=int, default=7200, help="maximum seconds per shot (default: 7200)")
+    parser.add_argument("--allow-busy", action="store_true", help="enqueue even when ComfyUI already has work")
+    parser.add_argument("--timeout", type=int, default=86400, help="maximum seconds per shot (default: 86400)")
     args = parser.parse_args()
 
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
@@ -331,9 +444,11 @@ def main() -> int:
     if not isinstance(defaults, dict):
         fail("manifest.defaults must be an object")
 
+    ensure_comfy_idle(args.api.rstrip("/"), args.allow_busy)
+
     run_name = safe_name(str(manifest.get("name") or datetime.now().strftime("story_%Y%m%d_%H%M%S")), "name")
-    input_root = COMFY_ROOT / "input"
-    output_root = COMFY_ROOT / "output"
+    input_root = INPUT_ROOT
+    output_root = OUTPUT_ROOT
     run_input = input_root / "chains" / run_name
     run_output = output_root / "chains" / run_name
     state_path = run_output / "chain_state.json"
@@ -355,6 +470,9 @@ def main() -> int:
     initial_relative = copy_initial_image(str(initial_image), run_input, input_root) if initial_image else None
     reference_values = manifest.get("reference_images", defaults.get("reference_images"))
     stable_references = copy_reference_images(reference_values, run_input, input_root)
+    reference_subjects = parse_reference_subjects(
+        manifest.get("reference_subjects", defaults.get("reference_subjects")), len(stable_references)
+    )
     completed_videos: list[Path] = []
     previous_frame: str | None = initial_relative
 
@@ -375,12 +493,21 @@ def main() -> int:
         width = int(shot.get("width", defaults.get("width", 480)))
         height = int(shot.get("height", defaults.get("height", 864)))
         seconds = float(shot.get("duration_seconds", defaults.get("duration_seconds", 5)))
-        steps = int(shot.get("steps", defaults.get("steps", 12)))
+        quality_preset = str(shot.get("quality_preset", defaults.get("quality_preset", "quality"))).lower()
+        if quality_preset not in QUALITY_PRESETS:
+            fail("quality_preset must be fast, balanced, or quality")
+        configured_steps = shot.get("steps", defaults.get("steps"))
+        steps = int(configured_steps) if configured_steps is not None else QUALITY_PRESETS[quality_preset]
         if not 1 <= steps <= 40:
             fail("steps must be between 1 and 40")
         seed = int(shot.get("seed", defaults.get("seed", 100000 + index)))
-        prompt = build_prompt(str(defaults.get("base_prompt", "")), str(shot.get("prompt", "")))
-        mode = str(shot.get("mode", defaults.get("mode", "i2v"))).lower()
+        shot_prompt = shot.get("prompt", shot.get("user_prompt", ""))
+        prompt = build_prompt(str(defaults.get("base_prompt", "")), str(shot_prompt))
+        default_mode = str(defaults.get("mode", "i2v")).lower()
+        continuation_mode = str(defaults.get("continuation_mode", default_mode)).lower()
+        inherited_mode = continuation_mode if index > 1 else default_mode
+        mode = str(shot.get("mode", inherited_mode)).lower()
+        prompt_style = str(shot.get("prompt_style", defaults.get("prompt_style", "direct"))).lower()
         reference_image_size = str(
             shot.get("reference_image_size", defaults.get("reference_image_size", "match"))
         ).lower()
@@ -389,10 +516,14 @@ def main() -> int:
             ref_count = len(stable_references) + (1 if previous_frame else 0)
             log(
                 f"submitting shot {index}/{len(shots)}: {shot_id}; mode=ref2v; "
-                f"references={ref_count}; image_size={reference_image_size}"
+                f"references={ref_count}; prompt_style={prompt_style}; image_size={reference_image_size}; "
+                f"quality={quality_preset}; steps={steps}"
             )
         else:
-            log(f"submitting shot {index}/{len(shots)}: {shot_id}; mode=i2v; first_frame={previous_frame or 'none (T2V)'}")
+            log(
+                f"submitting shot {index}/{len(shots)}: {shot_id}; mode=i2v; "
+                f"first_frame={previous_frame or 'none (T2V)'}; quality={quality_preset}; steps={steps}"
+            )
         graph = build_graph(
             prompt=prompt,
             width=width,
@@ -404,6 +535,8 @@ def main() -> int:
             first_frame=previous_frame,
             mode=mode,
             stable_references=stable_references,
+            reference_subjects=reference_subjects,
+            prompt_style=prompt_style,
             reference_image_size=reference_image_size,
         )
         prompt_id, task = submit_and_wait(args.api.rstrip("/"), graph, args.timeout)
@@ -422,6 +555,8 @@ def main() -> int:
             "steps": steps,
             "seed": seed,
             "mode": mode,
+            "prompt_style": prompt_style,
+            "quality_preset": quality_preset,
             "reference_image_size": reference_image_size if mode == "ref2v" else None,
         }
         state["shots"] = [item for item in state["shots"] if item.get("index") != index] + [record]

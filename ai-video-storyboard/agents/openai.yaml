@@ -1,4 +1,4 @@
 interface:
   display_name: "AI Video Storyboard"
-  short_description: "Generate resumable, consistent AI video storyboards."
-  default_prompt: "Use $ai-video-storyboard to turn this scene list into a resumable H3 video storyboard."
+  short_description: "Analyze references and generate consistent H3 storyboards."
+  default_prompt: "Use $ai-video-storyboard to analyze every supplied reference image, lock character and costume details, and turn this scene list into a resumable H3 video storyboard."
